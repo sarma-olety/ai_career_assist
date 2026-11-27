@@ -1,0 +1,148 @@
+/* ============================================================
+   Global Styles — AI Career Assistant
+   Design Direction: Dark industrial-futurist with amber/gold accents
+   Fonts: Syne (headings) + JetBrains Mono (data) + Inter (body)
+   ============================================================ */
+
+:root {
+  /* Core palette */
+  --bg-base: #06060c;
+  --bg-surface: #0d0d17;
+  --bg-card: #12121f;
+  --bg-card-hover: #181828;
+  --bg-input: #0a0a15;
+
+  /* Accent — electric amber/gold */
+  --accent: #f0a500;
+  --accent-dim: #b87900;
+  --accent-glow: rgba(240, 165, 0, 0.15);
+  --accent-border: rgba(240, 165, 0, 0.3);
+
+  /* Secondary accent — cyan */
+  --cyan: #00d4ff;
+  --cyan-dim: rgba(0, 212, 255, 0.12);
+  --cyan-border: rgba(0, 212, 255, 0.25);
+
+  /* Success / warning / error */
+  --green: #00e59b;
+  --green-dim: rgba(0, 229, 155, 0.12);
+  --orange: #ff8c42;
+  --red: #ff4d6d;
+  --red-dim: rgba(255, 77, 109, 0.12);
+
+  /* Typography */
+  --text-primary: #f0eff8;
+  --text-secondary: #8888aa;
+  --text-muted: #4a4a6a;
+
+  /* Borders */
+  --border: rgba(255, 255, 255, 0.07);
+  --border-hover: rgba(255, 255, 255, 0.14);
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius: 12px;
+  --radius-lg: 18px;
+
+  /* Shadows */
+  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.4);
+  --shadow-accent: 0 0 30px rgba(240, 165, 0, 0.1);
+
+  /* Transitions */
+  --transition: 0.2s ease;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, sans-serif;
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.6;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  /* Subtle grid texture */
+  background-image:
+    linear-gradient(rgba(240, 165, 0, 0.015) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(240, 165, 0, 0.015) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Typography */
+h1, h2, h3, h4 {
+  font-family: 'Syne', sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+/* Monospace for data/code */
+.mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.85em;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-base); }
+::-webkit-scrollbar-thumb { background: var(--text-muted); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
+
+/* Global button resets */
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+  font-family: inherit;
+}
+
+/* Keyframe animations */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+@keyframes scanline {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(100vh); }
+}
+
+/* Utility classes */
+.fade-in { animation: fadeIn 0.4s ease; }
+.fade-in-up { animation: fadeInUp 0.5s ease; }
+.delay-1 { animation-delay: 0.1s; animation-fill-mode: both; }
+.delay-2 { animation-delay: 0.2s; animation-fill-mode: both; }
+.delay-3 { animation-delay: 0.3s; animation-fill-mode: both; }

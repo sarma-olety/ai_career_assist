@@ -1,3 +1,26 @@
-.env 
-.env 
-backend/.env 
+# ── Dependencies (reinstall with `npm install`) ──
+node_modules/
+
+# ── Secrets: never commit real keys ──
+.env
+.env.*
+!.env.example
+
+# ── Build output ──
+frontend/build/
+coverage/
+
+# ── Logs ──
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ── OS / editor files ──
+desktop.ini
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
+
+# Old nested repo from create-react-app (kept locally as a backup)
+frontend/.git-old/

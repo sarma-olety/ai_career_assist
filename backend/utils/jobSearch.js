@@ -8,59 +8,88 @@ const axios = require("axios");
 
 const ADZUNA_BASE_URL = "https://api.adzuna.com/v1/api/jobs";
 
+// Skills that are too broad to be useful as search keywords on their own.
+// They are still used for matching — just tried last when building the query.
+const BROAD_SKILLS = new Set([
+  "api", "rest", "restful", "git", "github", "gitlab", "agile", "scrum",
+  "kanban", "jira", "linux", "unix", "html", "css", "excel", "sql", "ai", "ml",
+]);
+
+/**
+ * Picks the most specific single-word skills to use as search keywords.
+ * Multi-word skills ("machine learning") are skipped because Adzuna would
+ * split them into separate, very generic words ("machine", "learning").
+ */
+function pickSearchKeywords(skills, max = 6) {
+  const usable = skills.filter(
+    (s) => s.length > 2 && !s.includes(" ") && /^[a-z0-9.#+-]+$/.test(s)
+  );
+  const specific = usable.filter((s) => !BROAD_SKILLS.has(s));
+  const broad = usable.filter((s) => BROAD_SKILLS.has(s));
+  return [...specific, ...broad].slice(0, max);
+}
+
+/** One Adzuna search request. Returns the results array (may be empty). */
+async function searchAdzuna(country, params) {
+  const response = await axios.get(`${ADZUNA_BASE_URL}/${country}/search/1`, {
+    params: {
+      app_id: process.env.ADZUNA_APP_ID,
+      app_key: process.env.ADZUNA_APP_KEY,
+      "content-type": "application/json",
+      ...params,
+    },
+    timeout: 10000, // 10 second timeout
+  });
+  return response.data?.results || [];
+}
+
 /**
  * Fetches job listings from Adzuna API based on skill keywords.
  * @param {string[]} skills - Extracted resume skills used as search query
  * @param {number} resultsPerPage - How many jobs to fetch (default 10)
- * @returns {Promise<Object[]>} - Array of raw job listing objects
+ * @returns {Promise<{jobs: Object[], source: "adzuna"|"mock", reason?: string}>}
  */
 async function fetchJobsFromAPI(skills, resultsPerPage = 10) {
   const appId = process.env.ADZUNA_APP_ID;
   const appKey = process.env.ADZUNA_APP_KEY;
-  const country = process.env.ADZUNA_COUNTRY || "us";
+  const country = (process.env.ADZUNA_COUNTRY || "us").toLowerCase();
 
   // Validate API credentials are configured
   if (!appId || !appKey || appId === "your_adzuna_app_id_here") {
     console.warn("⚠️  Adzuna API credentials not configured. Using mock data.");
-    return getMockJobs(skills);
+    return { jobs: getMockJobs(skills), source: "mock", reason: "Adzuna keys not configured" };
   }
 
-  // Build a smart search query from top skills
-  // Prioritize meaningful technical skills (avoid very common words)
-  const searchQuery = skills
-    .filter((s) => s.length > 2) // skip very short skill names like "r"
-    .slice(0, 5) // use top 5 skills for query
-    .join(" OR ");
-
-  const query = searchQuery || "software developer";
+  const keywords = pickSearchKeywords(skills);
 
   try {
-    const response = await axios.get(
-      `${ADZUNA_BASE_URL}/${country}/search/1`,
-      {
-        params: {
-          app_id: appId,
-          app_key: appKey,
-          what: query,
-          results_per_page: resultsPerPage,
-          content_type: "application/json",
-        },
-        timeout: 10000, // 10 second timeout
-      }
-    );
-
-    const jobs = response.data?.results || [];
-
-    if (jobs.length === 0) {
-      console.warn("Adzuna returned 0 results. Using mock data as fallback.");
-      return getMockJobs(skills);
+    // Attempt 1: jobs matching ANY of the keywords.
+    // ("what" requires ALL words to match, which returns almost nothing for
+    //  a list of skills — "what_or" is Adzuna's any-word search.)
+    if (keywords.length > 0) {
+      const jobs = await searchAdzuna(country, {
+        what_or: keywords.join(" "),
+        results_per_page: resultsPerPage,
+      });
+      console.log(`Adzuna what_or="${keywords.join(" ")}" → ${jobs.length} results`);
+      if (jobs.length > 0) return { jobs, source: "adzuna" };
     }
 
-    return jobs;
+    // Attempt 2: simple search on the single most specific skill.
+    const fallbackQuery = keywords[0] ? `${keywords[0]} developer` : "software developer";
+    const jobs = await searchAdzuna(country, {
+      what: fallbackQuery,
+      results_per_page: resultsPerPage,
+    });
+    console.log(`Adzuna what="${fallbackQuery}" → ${jobs.length} results`);
+    if (jobs.length > 0) return { jobs, source: "adzuna" };
+
+    console.warn("Adzuna returned 0 results. Using mock data as fallback.");
+    return { jobs: getMockJobs(skills), source: "mock", reason: "Adzuna returned no results" };
   } catch (err) {
     console.error("Adzuna API error:", err.response?.data || err.message);
     console.warn("Falling back to mock job data.");
-    return getMockJobs(skills);
+    return { jobs: getMockJobs(skills), source: "mock", reason: "Adzuna request failed" };
   }
 }
 
@@ -204,7 +233,8 @@ function getMockJobs(skills) {
     },
   ];
 
-  return mockJobs;
+  // Mock salaries are written in US dollars regardless of ADZUNA_COUNTRY
+  return mockJobs.map((job) => ({ ...job, salary_currency: "USD" }));
 }
 
-module.exports = { fetchJobsFromAPI };
+module.exports = { fetchJobsFromAPI, pickSearchKeywords };

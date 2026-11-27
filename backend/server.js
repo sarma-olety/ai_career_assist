@@ -48,9 +48,10 @@ app.get("/health", (req, res) => {
     status: "ok",
     timestamp: new Date().toISOString(),
     services: {
-      gemini: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== "your_gemini_api_key_here",
+      groq: !!process.env.GROQ_API_KEY && process.env.GROQ_API_KEY !== "your_groq_api_key_here",
       adzuna:
         !!process.env.ADZUNA_APP_ID &&
+        !!process.env.ADZUNA_APP_KEY &&
         process.env.ADZUNA_APP_ID !== "your_adzuna_app_id_here",
     },
   });

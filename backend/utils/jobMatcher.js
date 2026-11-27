@@ -5,6 +5,38 @@
 
 const { extractSkills, getSkillCategory } = require("./skills");
 
+// Currency symbol for each Adzuna country code
+const COUNTRY_CURRENCY = {
+  us: "USD", gb: "GBP", in: "INR", au: "AUD", ca: "CAD", nz: "NZD",
+  sg: "SGD", za: "ZAR", br: "BRL", mx: "MXN", pl: "PLN", ch: "CHF",
+  at: "EUR", be: "EUR", de: "EUR", es: "EUR", fr: "EUR", it: "EUR", nl: "EUR",
+};
+const CURRENCY_SYMBOL = {
+  USD: "$", GBP: "£", INR: "₹", AUD: "A$", CAD: "C$", NZD: "NZ$", SGD: "S$",
+  ZAR: "R", BRL: "R$", MXN: "MX$", PLN: "zł", CHF: "CHF ", EUR: "€",
+};
+
+/**
+ * Formats Adzuna's salary_min / salary_max in the right currency.
+ * Indian salaries are shown in lakhs per annum (LPA), others in thousands.
+ */
+function formatSalary(job) {
+  const min = Number(job.salary_min);
+  const max = Number(job.salary_max) || min;
+  if (!min) return "Not disclosed";
+
+  const country = (process.env.ADZUNA_COUNTRY || "us").toLowerCase();
+  const currency = job.salary_currency || COUNTRY_CURRENCY[country] || "USD";
+  const symbol = CURRENCY_SYMBOL[currency] || `${currency} `;
+
+  if (currency === "INR") {
+    const lakhs = (n) => (n / 100000).toFixed(1).replace(/\.0$/, "");
+    return min === max ? `${symbol}${lakhs(min)} LPA` : `${symbol}${lakhs(min)} – ${lakhs(max)} LPA`;
+  }
+  const k = (n) => `${symbol}${Math.round(n / 1000)}k`;
+  return min === max ? k(min) : `${k(min)} – ${k(max)}`;
+}
+
 /**
  * Calculates a match percentage between resume skills and job skills.
  * @param {string[]} resumeSkills - Skills extracted from resume
@@ -131,9 +163,7 @@ function processJobMatches(jobs, resumeSkills, topN = 5) {
       location: job.location?.display_name || "Remote/Unknown",
       description: (job.description || "").slice(0, 600) + "...",
       url: job.redirect_url || "#",
-      salary: job.salary_min
-        ? `$${Math.round(job.salary_min / 1000)}k – $${Math.round(job.salary_max / 1000)}k`
-        : "Not disclosed",
+      salary: formatSalary(job),
       jobSkills,
       matchScore,
       missingSkills: missingSkills.slice(0, 8), // cap at 8 for display
@@ -153,4 +183,5 @@ module.exports = {
   getMissingSkills,
   generateSuggestions,
   processJobMatches,
+  formatSalary,
 };

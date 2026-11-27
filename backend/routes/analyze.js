@@ -64,14 +64,15 @@ router.post("/", upload.single("resume"), async (req, res) => {
 
     // ── Step 3: Fetch job listings using top skills ─────────
     console.log("🔍 Fetching job listings from API...");
-    const rawJobs = await fetchJobsFromAPI(resumeSkills, 12);
-    console.log(`✅ Fetched ${rawJobs.length} job listings`);
+    const { jobs: rawJobs, source: jobSource, reason: jobSourceReason } =
+      await fetchJobsFromAPI(resumeSkills, 12);
+    console.log(`✅ Fetched ${rawJobs.length} job listings (source: ${jobSource})`);
 
     // ── Step 4: Match jobs against resume & rank ────────────
     const topJobs = processJobMatches(rawJobs, resumeSkills, 6);
     console.log(`✅ Top match: "${topJobs[0]?.title}" at ${topJobs[0]?.matchScore}%`);
 
-    // ── Step 5: Generate AI feedback via OpenAI ─────────────
+    // ── Step 5: Generate AI feedback via Groq ───────────────
     console.log("🤖 Generating AI feedback...");
     const aiFeedback = await generateAIFeedback(resumeText, resumeSkills, topJobs);
     console.log(`✅ AI feedback generated. ATS Score: ${aiFeedback.atsScore}`);
@@ -82,6 +83,9 @@ router.post("/", upload.single("resume"), async (req, res) => {
       fileName: req.file.originalname,
       resumeSkills,
       topJobs,
+      // "adzuna" = live listings, "mock" = built-in sample jobs (see jobSourceReason)
+      jobSource,
+      jobSourceReason: jobSourceReason || null,
       aiFeedback,
       // Include a truncated version of resume text for download context
       resumeTextPreview: resumeText.slice(0, 500),
