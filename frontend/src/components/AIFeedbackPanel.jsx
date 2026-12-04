@@ -1,8 +1,9 @@
 // ============================================================
 // components/AIFeedbackPanel.jsx
 // ============================================================
-// Displays the Groq-generated resume analysis: ATS score,
-// strengths, weaknesses, improved bullets, and career outlook.
+// Displays the resume analysis: the calculated ATS score with its
+// breakdown, plus Groq-written strengths, weaknesses, improved bullets
+// and career outlook.
 
 import React, { useState } from 'react';
 
@@ -62,7 +63,84 @@ function ATSGauge({ score }) {
         fontWeight: 700, fontSize: '13px',
         color,
       }}>{label}</span>
-      <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>ATS Score</span>
+      <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>ATS Score (calculated)</span>
+    </div>
+  );
+}
+
+// One row of the ATS breakdown: label, points and a thin bar
+function BreakdownRow({ item }) {
+  const pct = item.max ? (item.earned / item.max) * 100 : 0;
+  const color = pct >= 80 ? 'var(--green)' : pct >= 50 ? 'var(--accent)' : pct > 0 ? 'var(--orange)' : 'var(--red)';
+  return (
+    <div style={{ marginBottom: '10px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '13px' }}>
+        <span style={{ color: 'var(--text-secondary)' }}>
+          {item.group === 'Searchability' ? (item.passed ? '✅ ' : '❌ ') : ''}{item.label}
+        </span>
+        <span style={{ fontFamily: "'JetBrains Mono', monospace", color, whiteSpace: 'nowrap' }}>
+          {item.earned} / {item.max}
+        </span>
+      </div>
+      {item.group === 'Job match' && (
+        <>
+          <div style={{ height: '4px', background: 'rgba(255,255,255,0.08)', borderRadius: '2px', marginTop: '5px', overflow: 'hidden' }}>
+            <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: '2px' }} />
+          </div>
+          {item.detail && (
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{item.detail}</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// How the ATS score was calculated
+function ATSBreakdown({ ats }) {
+  if (!ats || !Array.isArray(ats.breakdown)) return null;
+  const match = ats.breakdown.filter((b) => b.group === 'Job match');
+  const search = ats.breakdown.filter((b) => b.group === 'Searchability');
+  const heading = {
+    fontSize: '11px', fontFamily: "'JetBrains Mono', monospace",
+    color: 'var(--text-muted)', textTransform: 'uppercase',
+    letterSpacing: '0.1em', marginBottom: '10px',
+  };
+
+  return (
+    <div style={{
+      marginBottom: '20px', padding: '18px',
+      background: 'var(--bg-base)', borderRadius: 'var(--radius)',
+      border: '1px solid var(--border)',
+    }}>
+      <p style={{ ...heading, marginBottom: '4px' }}>How this score was calculated</p>
+      <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '16px', lineHeight: 1.5 }}>
+        Scored against {ats.basisLabel}. Job match (80 pts) + searchability (20 pts),
+        following the priorities resume checkers like Jobscan publish: hard skills first,
+        then education (only if a master's/PhD is asked for), job title and soft skills.
+      </p>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px' }}>
+        <div>
+          <p style={heading}>Job match · {ats.jobMatch?.earned ?? 0} / {ats.jobMatch?.max ?? 0}</p>
+          {match.length
+            ? match.map((b) => <BreakdownRow key={b.key} item={b} />)
+            : <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>No job skills to compare against.</p>}
+        </div>
+        <div>
+          <p style={heading}>Searchability · {ats.searchability?.earned ?? 0} / {ats.searchability?.max ?? 20}</p>
+          {search.map((b) => <BreakdownRow key={b.key} item={b} />)}
+        </div>
+      </div>
+
+      {Array.isArray(ats.tips) && ats.tips.length > 0 && (
+        <div style={{ marginTop: '14px', paddingTop: '14px', borderTop: '1px solid var(--border)' }}>
+          <p style={heading}>Tips (not scored)</p>
+          <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            {ats.tips.map((t, i) => <li key={i}>{t}</li>)}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -101,7 +179,7 @@ function FeedbackSection({ title, icon, items = [], accent = 'var(--text-seconda
   );
 }
 
-export default function AIFeedbackPanel({ feedback }) {
+export default function AIFeedbackPanel({ feedback, ats = null }) {
   const [activeTab, setActiveTab] = useState('overview');
 
   if (!feedback) return null;
@@ -172,7 +250,7 @@ export default function AIFeedbackPanel({ feedback }) {
           <div style={{ animation: 'fadeIn 0.25s ease' }}>
             {/* ATS + summary row */}
             <div style={{ display: 'flex', gap: '20px', marginBottom: '20px', flexWrap: 'wrap' }}>
-              <ATSGauge score={feedback.atsScore} />
+              <ATSGauge score={ats?.score ?? feedback.atsScore ?? 0} />
               <div style={{ flex: 1, minWidth: '200px' }}>
                 <p style={{
                   fontSize: '11px', fontFamily: "'JetBrains Mono', monospace",
@@ -206,6 +284,9 @@ export default function AIFeedbackPanel({ feedback }) {
                 )}
               </div>
             </div>
+
+            {/* How the ATS score was calculated */}
+            <ATSBreakdown ats={ats} />
 
             {/* Strengths + Weaknesses grid */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>

@@ -2,7 +2,9 @@
 // routes/analyze.js - POST /analyze Endpoint
 // ============================================================
 // Handles resume upload → text extraction → skill extraction
-// → job fetching → job matching → AI feedback pipeline.
+// → job fetching → job matching → calculated ATS score → AI feedback.
+// Optional form field "jobDescription": if sent, the ATS score is
+// calculated against it (like Jobscan); otherwise against the top 3 jobs.
 
 const express = require("express");
 const multer = require("multer");
@@ -13,6 +15,7 @@ const { extractSkills } = require("../utils/skills");
 const { fetchJobsFromAPI } = require("../utils/jobSearch");
 const { processJobMatches } = require("../utils/jobMatcher");
 const { generateAIFeedback } = require("../utils/aiFeedback");
+const { calculateATSScore } = require("../utils/atsScore");
 
 // Configure multer for in-memory file storage (no disk writes)
 const upload = multer({
@@ -62,22 +65,27 @@ router.post("/", upload.single("resume"), async (req, res) => {
       });
     }
 
-    // ── Step 3: Fetch job listings using top skills ─────────
+    // ── Step 3: Fetch jobs for the roles the resume points to ─
     console.log("🔍 Fetching job listings from API...");
-    const { jobs: rawJobs, source: jobSource, reason: jobSourceReason } =
-      await fetchJobsFromAPI(resumeSkills, 12);
+    const { jobs: rawJobs, source: jobSource, reason: jobSourceReason, roles } =
+      await fetchJobsFromAPI(resumeSkills, resumeText, 8);
     console.log(`✅ Fetched ${rawJobs.length} job listings (source: ${jobSource})`);
 
     // ── Step 4: Match jobs against resume & rank ────────────
     const topJobs = processJobMatches(rawJobs, resumeSkills, 6);
     console.log(`✅ Top match: "${topJobs[0]?.title}" at ${topJobs[0]?.matchScore}%`);
 
-    // ── Step 5: Generate AI feedback via Groq ───────────────
+    // ── Step 5: Calculate the ATS score (formula, no AI) ────
+    const jobDescription = String(req.body?.jobDescription || "").slice(0, 10000);
+    const ats = calculateATSScore({ resumeText, jobDescription, topJobs });
+    console.log(`✅ ATS score ${ats.score}/100 (scored against ${ats.basisLabel})`);
+
+    // ── Step 6: Generate AI feedback via Groq ───────────────
     console.log("🤖 Generating AI feedback...");
-    const aiFeedback = await generateAIFeedback(resumeText, resumeSkills, topJobs);
+    const aiFeedback = await generateAIFeedback(resumeText, resumeSkills, topJobs, ats);
     console.log(`✅ AI feedback generated. ATS Score: ${aiFeedback.atsScore}`);
 
-    // ── Step 6: Return complete analysis ────────────────────
+    // ── Step 7: Return complete analysis ────────────────────
     return res.json({
       success: true,
       fileName: req.file.originalname,
@@ -86,6 +94,11 @@ router.post("/", upload.single("resume"), async (req, res) => {
       // "adzuna" = live listings, "mock" = built-in sample jobs (see jobSourceReason)
       jobSource,
       jobSourceReason: jobSourceReason || null,
+      // Roles the job search looked for, e.g. [{label:"Cybersecurity", query:"cyber security", found:8}]
+      searchedRoles: (roles || []).map((r) => ({
+        key: r.key, label: r.label, query: r.query || r.queries?.[0], found: r.found ?? null,
+      })),
+      ats,          // calculated ATS score + breakdown + tips
       aiFeedback,
       // Include a truncated version of resume text for download context
       resumeTextPreview: resumeText.slice(0, 500),

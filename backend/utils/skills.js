@@ -54,8 +54,20 @@ const SKILL_CATEGORIES = {
     "data warehouse", "data pipeline", "looker", "superset"
   ],
   "Security": [
-    "cybersecurity", "penetration testing", "pen testing", "owasp",
-    "encryption", "ssl", "tls", "soc", "siem", "firewall", "vpn"
+    "cybersecurity", "cyber security", "information security", "network security",
+    "application security", "cloud security", "penetration testing", "pen testing",
+    "ethical hacking", "vulnerability assessment", "vulnerability management",
+    "incident response", "threat intelligence", "threat hunting", "malware analysis",
+    "digital forensics", "risk assessment", "cryptography", "owasp", "encryption",
+    "ssl", "tls", "soc", "siem", "splunk", "firewall", "vpn", "ids", "ips", "iam",
+    "nmap", "wireshark", "burp suite", "metasploit", "kali linux", "nessus",
+    "nist", "iso 27001", "cissp", "ceh", "comptia security+", "security+"
+  ],
+  "CS Fundamentals": [
+    "data structures", "algorithms", "dsa", "oop", "object oriented programming",
+    "object-oriented programming", "system design", "design patterns",
+    "operating systems", "computer networks", "dbms", "multithreading",
+    "distributed systems", "competitive programming"
   ]
 };
 
@@ -120,6 +132,11 @@ const AMBIGUOUS_SKILL_PATTERNS = {
   looker: [new RegExp(`${B}Looker${E}`)],
   superset: [new RegExp(`${B}(Apache\\s+)?Superset${E}`)],
   mocha: [new RegExp(`${B}Mocha${E}`)],
+  // Security acronyms that are also ordinary words ("user ids", "I am")
+  ids: [new RegExp(`${B}(IDS|IDS/IPS)${E}`)],
+  ips: [new RegExp(`${B}IPS${E}`)],
+  iam: [new RegExp(`${B}IAM${E}`)],
+  nist: [new RegExp(`${B}NIST${E}`)],
 };
 
 /**
@@ -157,6 +174,47 @@ function extractSkills(text) {
   return Array.from(foundSkills);
 }
 
+/** Counts non-overlapping matches of a regex in text (adds the "g" flag). */
+function countMatches(re, text) {
+  const flags = re.flags.includes("g") ? re.flags : re.flags + "g";
+  return (text.match(new RegExp(re.source, flags)) || []).length;
+}
+
+/**
+ * Counts how many times each known skill is mentioned in a text.
+ * Uses exactly the same matching rules as extractSkills(), so a skill is
+ * counted here if and only if extractSkills() would return it.
+ * Used by the ATS scorer: skills a job mentions often weigh more.
+ * @param {string} text
+ * @returns {Object<string, number>} - e.g. { python: 3, docker: 1 }
+ */
+function countSkillMentions(text) {
+  if (!text || typeof text !== "string") return {};
+
+  const lowerText = text.toLowerCase();
+  const counts = {};
+
+  for (const { skill } of ALL_SKILLS) {
+    // A few skills appear in two categories; count each skill once
+    if (Object.prototype.hasOwnProperty.call(counts, skill.toLowerCase())) continue;
+    let n = 0;
+    const special = AMBIGUOUS_SKILL_PATTERNS[skill];
+    if (special) {
+      // Several patterns can match the same mention ("REST" and "REST API"),
+      // so take the highest count rather than adding them up
+      n = Math.max(...special.map((re) => countMatches(re, text)));
+    } else {
+      const escapedSkill = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      n = countMatches(new RegExp(`(?<![a-z0-9])${escapedSkill}(?![a-z0-9])`, "i"), lowerText);
+    }
+    counts[skill.toLowerCase()] = n;
+  }
+
+  // Keep only skills that were actually mentioned
+  for (const k of Object.keys(counts)) if (counts[k] === 0) delete counts[k];
+  return counts;
+}
+
 /**
  * Returns the category for a given skill
  * @param {string} skillName
@@ -178,4 +236,4 @@ function getSkillCategories() {
   return SKILL_CATEGORIES;
 }
 
-module.exports = { extractSkills, getSkillCategory, getSkillCategories, ALL_SKILLS };
+module.exports = { extractSkills, countSkillMentions, getSkillCategory, getSkillCategories, ALL_SKILLS };

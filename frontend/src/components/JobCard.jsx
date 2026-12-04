@@ -104,6 +104,16 @@ export default function JobCard({ job, rank }) {
             {job.title}
           </h3>
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {job.roleLabel && (
+              <span style={{
+                fontSize: '11px', fontFamily: "'JetBrains Mono', monospace",
+                color: 'var(--cyan)', background: 'var(--cyan-dim)',
+                border: '1px solid var(--cyan-border)',
+                padding: '2px 8px', borderRadius: '999px',
+              }}>
+                🎯 {job.roleLabel}
+              </span>
+            )}
             <span style={{ color: 'var(--text-secondary)', fontSize: '13px' }}>
               🏢 {job.company}
             </span>

@@ -1,67 +1,3 @@
-<<<<<<< HEAD
-# AI Career Assistant
-
-Upload a PDF resume and get:
-
-- **Extracted skills**, grouped by category
-- **Live job matches** from Adzuna, ranked by how well your skills fit, with missing skills and suggestions for each job
-- **AI resume feedback** from Groq: ATS score, strengths, weaknesses, rewritten bullet points and career outlook
-- **A career chatbot** that knows your analyzed resume
-- **A downloadable .txt report** of the whole analysis
-
-## Tech stack
-
-| Part | Technology |
-|---|---|
-| Frontend | React 18 (Create React App), axios |
-| Backend | Node.js, Express, multer (uploads), pdf-parse |
-| AI | Groq Chat Completions API (`openai/gpt-oss-120b`, with fallbacks) |
-| Jobs | Adzuna Jobs API (falls back to sample jobs if not configured) |
-
-## How it works
-
-```
-React (port 3000)
-  │  POST /analyze  (PDF upload)
-  ▼
-Express (port 5000)
-  ├─ pdfParser.js   → extract text from the PDF
-  ├─ skills.js      → match ~200 known skills
-  ├─ jobSearch.js   → fetch jobs from Adzuna (or sample jobs)
-  ├─ jobMatcher.js  → match score, missing skills, suggestions → top 6
-  └─ aiFeedback.js  → Groq: ATS score + feedback (JSON)
-
-  POST /chat      → Groq chatbot, given your resume summary + recent messages
-  POST /download  → builds a .txt report from the results
-  GET  /health    → shows whether Groq and Adzuna keys are configured
-```
-
-## Setup
-
-You need **Node.js 18+**.
-
-### 1. Backend
-
-```bash
-cd backend
-npm install
-cp .env.example .env      # Windows: copy .env.example .env
-```
-
-Edit `backend/.env`:
-
-- `GROQ_API_KEY`: free key from <https://console.groq.com/keys>
-- `ADZUNA_APP_ID` / `ADZUNA_APP_KEY`: free keys from <https://developer.adzuna.com> (optional; sample jobs are shown without them)
-- `ADZUNA_COUNTRY`: e.g. `us`, `gb`, `in`. Salaries are shown in that country's currency (lakhs per annum for `in`).
-
-```bash
-npm run dev               # or: npm start
-```
-
-Check <http://localhost:5000/health>.
-
-### 2. Frontend
-=======
 # CareerAI — Resume Intelligence & Job Matching
 
 A full-stack AI career assistant that reads your resume, pulls real job listings, scores your compatibility with each one, and lets you chat with an AI coach when you want a second opinion on your next move.
@@ -76,9 +12,10 @@ A full-stack AI career assistant that reads your resume, pulls real job listings
 | 🔍 Skill Extraction | Picks up 200+ skills across 10 categories |
 | 💼 Job Matching | Live jobs from the Adzuna API, ranked by match % |
 | 📊 Match Scoring | A percentage score for every listing |
+| 🎯 ATS Score | A calculated score (job match + searchability) with a full breakdown — see [How the ATS score is calculated](#how-the-ats-score-is-calculated) |
 | ⚡ Skill Gaps | Tells you exactly what each job wants that your resume doesn't show |
-| 🤖 AI Feedback | ATS score, strengths, weaknesses, and rewritten bullet suggestions via Groq |
-| 💬 Career Chat | Ask about interviews, salary, career pivots — whatever's on your mind |
+| 🤖 AI Feedback | Explains your ATS score, plus strengths, weaknesses and rewritten bullet suggestions via Groq |
+| 💬 Career Chat | Ask about interviews, salary, career pivots — the assistant knows your analyzed resume |
 | ⬇️ Report Download | Full analysis exported as a `.txt` file |
 
 ---
@@ -88,7 +25,7 @@ A full-stack AI career assistant that reads your resume, pulls real job listings
 - **Frontend**: React 18 (hooks + functional components)
 - **Backend**: Node.js + Express
 - **PDF Parsing**: `pdf-parse`
-- **AI**: Groq API (fast inference for feedback and chat)
+- **AI**: Groq API — `openai/gpt-oss-120b`, falling back to `openai/gpt-oss-20b`
 - **Job Search**: Adzuna Public Jobs API
 - **HTTP / uploads**: `axios`, `multer`
 
@@ -108,8 +45,8 @@ A full-stack AI career assistant that reads your resume, pulls real job listings
 ### Step 1 — Get the project
 
 ```bash
-git clone https://github.com/yourusername/ai-career-assistant.git
-cd ai-career-assistant
+git clone https://github.com/sarma-olety/ai_career_assist.git
+cd ai_career_assist
 
 # Or just unzip the folder if you downloaded it directly
 ```
@@ -124,7 +61,13 @@ cd ai-career-assistant
 cd backend
 ```
 
-Create a new file called `.env` right there in the `/backend` directory:
+Create a new file called `.env` right there in the `/backend` directory. The quickest way is to copy the template:
+
+```bash
+cp .env.example .env      # Windows: copy .env.example .env
+```
+
+Or create it by hand:
 
 ```bash
 touch .env
@@ -140,6 +83,8 @@ ADZUNA_APP_KEY=your_adzuna_app_key_here
 ADZUNA_COUNTRY=in        # change to us, gb, au, ca etc.
 PORT=5000
 FRONTEND_URL=http://localhost:3000
+# Optional: Groq models to try, in order
+# GROQ_MODELS=openai/gpt-oss-120b,openai/gpt-oss-20b
 ```
 
 The file lives here when you're done:
@@ -151,6 +96,14 @@ ai-career-assistant/
 ```
 
 `GROQ_API_KEY` is the only required one — without it, the AI features won't run at all. Adzuna is optional; the app falls back to mock job data if you leave those two fields blank.
+
+---
+
+### Quick start on Windows
+
+After Step 2, just **double-click `start.bat`** in the project folder. It installs packages on the first run, then opens two windows — the backend (port 5000) and the frontend (port 3000) — and the app opens at http://localhost:3000. Close both windows to stop it.
+
+Prefer doing it by hand? Follow Steps 3 and 4.
 
 ---
 
@@ -181,7 +134,6 @@ If everything is set up correctly you'll see:
 ### Step 4 — Start the frontend
 
 Open a new terminal tab:
->>>>>>> 8f4353c037b178f76e208e527da017a9e02cac23
 
 ```bash
 cd frontend
@@ -189,16 +141,6 @@ npm install
 npm start
 ```
 
-<<<<<<< HEAD
-Open <http://localhost:3000>. The frontend calls the backend at `http://localhost:5000`. To use a different address, set `REACT_APP_API_URL` in `frontend/.env`.
-
-## Notes
-
-- **Groq models:** Groq retired `llama-3.3-70b-versatile` and `llama-3.1-8b-instant` for regular accounts in August 2026. The app now uses `openai/gpt-oss-120b`, then `openai/gpt-oss-20b`. You can override the list with `GROQ_MODELS` in `.env`.
-- **Sample jobs:** if Adzuna isn't configured or returns nothing, the app shows built-in sample jobs and labels them clearly.
-- **Scanned PDFs** (images without selectable text) can't be read.
-- Never commit `backend/.env`. It's listed in `.gitignore`.
-=======
 React opens the app at **http://localhost:3000** automatically.
 
 ---
@@ -206,15 +148,53 @@ React opens the app at **http://localhost:3000** automatically.
 ## How to Use It
 
 1. Drag your resume PDF onto the upload zone (or click to browse)
-2. Hit **"Analyze My Resume"**
-3. Wait about 15–30 seconds while the pipeline runs
-4. Review your results:
+2. *(Optional)* Paste a job posting into **Job description** to score your resume against that exact job
+3. Hit **"Analyze My Resume"**
+4. Wait about 15–30 seconds while the pipeline runs
+5. Review your results:
    - **Extracted Skills** — everything the parser found
-   - **AI Analysis** — ATS score, what's working, what isn't, rewritten bullets
+   - **ATS Score** — the calculated score and exactly where the points came from
+   - **AI Analysis** — what's working, what isn't, rewritten bullets
    - **Job Matches** — ranked list of compatible roles
    - **Skill Gaps** — what each job needs that you're not showing yet
-5. Use the **Chat** tab to ask follow-up questions
-6. **Download** the full report if you want to keep it
+6. Use the **Chat** tab to ask follow-up questions
+7. **Download** the full report if you want to keep it
+
+---
+
+## How the ATS Score Is Calculated
+
+There is no universal "ATS score" — real applicant tracking systems (Workday, Greenhouse, Lever, Taleo…) don't publish one. Resume checkers such as Jobscan instead calculate a **match rate** against a job description, with hard skills weighted most, then education (only when an advanced degree is required), job title and soft skills, plus separate "searchability" checks.
+
+This project follows that published approach with a fixed formula (`backend/utils/atsScore.js`), so **the same resume always gets the same score** and every point can be explained. The exact weights are this project's own choice.
+
+**ATS score (0–100) = Job match (80 pts) + Searchability (20 pts)**
+
+**Job match** is calculated against the job description you paste — or, if you leave it empty, against the combined skills of your top 3 matched jobs:
+
+| Part | Share of the 80 pts | How it's measured |
+|---|---|---|
+| Hard skills | 60% | Job skills found in your resume, weighted: a skill the job mentions more often (up to 3×) counts more |
+| Education | 15% | Only if the job asks for a master's or PhD — do you have that level? |
+| Job title | 15% | How many of the job title's key words appear in your resume |
+| Soft skills | 10% | Soft skills the job lists (communication, teamwork…) found in your resume |
+
+Parts that don't apply (e.g. no degree requirement) are left out and the others are scaled up to 80.
+
+**Searchability (20 pts)** — can an ATS read the basics?
+
+| Check | Points |
+|---|---|
+| Email address | 3 |
+| Phone number | 2 |
+| LinkedIn / GitHub / portfolio link | 2 |
+| "Education" section | 3 |
+| "Experience" or "Projects" section | 3 |
+| "Skills" section | 3 |
+| Dates (years) | 2 |
+| Readable text in the PDF (150+ words) | 2 |
+
+Like Jobscan, **word count and measurable results are not scored** — they're shown as tips. The AI (Groq) does not decide the score; it only explains it and writes the rest of the feedback. If the AI is unavailable, the score is still calculated.
 
 ---
 
@@ -222,6 +202,7 @@ React opens the app at **http://localhost:3000** automatically.
 
 ```
 ai-career-assistant/
+├── start.bat                  # Windows: starts backend + frontend
 ├── backend/
 │   ├── server.js              # Express entry point
 │   ├── .env.example           # Template — copy this to .env and fill in your keys
@@ -234,7 +215,8 @@ ai-career-assistant/
 │       ├── pdfParser.js       # PDF text extraction
 │       ├── skills.js          # Skill list and keyword matching
 │       ├── jobSearch.js       # Adzuna integration + mock fallback
-│       ├── jobMatcher.js      # Scoring, gaps, suggestions
+│       ├── jobMatcher.js      # Job match %, gaps, suggestions
+│       ├── atsScore.js        # Calculated ATS score + breakdown
 │       └── aiFeedback.js      # Groq feedback and chat logic
 │
 └── frontend/
@@ -260,7 +242,7 @@ ai-career-assistant/
 
 | Method | Endpoint | What it does |
 |---|---|---|
-| `POST` | `/analyze` | Accepts a PDF, runs the full analysis pipeline |
+| `POST` | `/analyze` | Accepts a PDF (`resume`) and an optional `jobDescription`, runs the full analysis pipeline |
 | `POST` | `/download` | Generates a downloadable `.txt` report |
 | `POST` | `/chat` | Handles career assistant conversations |
 | `GET` | `/health` | Returns server status and API key status |
@@ -291,7 +273,8 @@ ai-career-assistant/
 | `Cannot find module 'pdf-parse'` | Run `npm install` in `/backend` |
 | `Groq error 401` | Double-check `GROQ_API_KEY` in your `.env` |
 | `No skills found` | Your PDF might be image-based (scanned). Use a text-based PDF |
-| `Jobs showing mock data` | Add your Adzuna credentials to `.env` |
+| `Jobs showing mock data` | The page shows a "sample jobs" note. Add your Adzuna credentials to `.env`; the backend window shows why Adzuna returned nothing |
+| `Groq 400/404: model decommissioned` | Groq retired `llama-3.3-70b-versatile` and `llama-3.1-8b-instant` for regular accounts in Aug 2026. The app uses `openai/gpt-oss-120b`; override with `GROQ_MODELS` in `.env` |
 | Backend won't start | Check your Node version: `node --version` — needs to be v18 or higher |
 
 ---
@@ -316,4 +299,3 @@ MIT — use it, modify it, ship it.
 ---
 
 Built as a full-stack portfolio project. React frontend, Node/Express backend, Groq for AI inference, and Adzuna for live job data.
->>>>>>> 8f4353c037b178f76e208e527da017a9e02cac23

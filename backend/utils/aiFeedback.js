@@ -125,9 +125,16 @@ async function callGroq(messages, { maxTokens = 1000, temperature = 0.7, json = 
 }
 
 /**
- * Generates comprehensive AI feedback for a resume.
+ * Generates AI feedback for a resume.
+ * The ATS score itself is NOT decided by the AI: it is calculated by
+ * utils/atsScore.js and passed in as `ats`. The AI only explains it and
+ * writes the rest of the feedback (strengths, bullets, outlook...).
+ * @param {string}   resumeText
+ * @param {string[]} resumeSkills
+ * @param {Object[]} topJobs
+ * @param {Object}   ats - result of calculateATSScore()
  */
-async function generateAIFeedback(resumeText, resumeSkills, topJobs) {
+async function generateAIFeedback(resumeText, resumeSkills, topJobs, ats) {
   const jobContext = topJobs
     .slice(0, 3)
     .map(
@@ -135,6 +142,21 @@ async function generateAIFeedback(resumeText, resumeSkills, topJobs) {
         `Job ${i + 1}: "${j.title}" at ${j.company} | Skills: ${j.jobSkills.join(", ")} | Match: ${j.matchScore}%`
     )
     .join("\n");
+
+  // The calculated score and where its points came from
+  const atsContext = ats
+    ? [
+        `CALCULATED ATS SCORE: ${ats.score}/100 (scored against ${ats.basisLabel})`,
+        ...ats.breakdown
+          .filter((b) => b.group === "Job match")
+          .map((b) => `- ${b.label}: ${b.earned}/${b.max} (${b.detail})`),
+        `- Searchability: ${ats.searchability.earned}/${ats.searchability.max}` +
+          (ats.breakdown.some((b) => b.group === "Searchability" && !b.passed)
+            ? ` (missing: ${ats.breakdown.filter((b) => b.group === "Searchability" && !b.passed).map((b) => b.label).join(", ")})`
+            : ""),
+        ats.missingHardSkills.length ? `- Missing job skills: ${ats.missingHardSkills.join(", ")}` : "",
+      ].filter(Boolean).join("\n")
+    : "";
 
   const messages = [
     {
@@ -146,18 +168,25 @@ async function generateAIFeedback(resumeText, resumeSkills, topJobs) {
       role: "user",
       content: `Analyze this resume and return ONLY a JSON object.
 
-RESUME: ${resumeText.slice(0, 2000)}
+RESUME: ${resumeText.slice(0, 3000)}
 SKILLS FOUND: ${resumeSkills.join(", ")}
 TOP JOB MATCHES:
 ${jobContext}
 
-Return this exact JSON structure (fill with real analysis; atsScore is an integer 0-100):
-{"atsScore":75,"atsSummary":"Your summary.","strengths":["strength 1","strength 2","strength 3"],"weaknesses":["weakness 1","weakness 2","weakness 3"],"missingSkillsExplained":"Explanation of missing skills.","improvedBullets":["Bullet 1","Bullet 2","Bullet 3"],"topRecommendation":"Most important recommendation.","careerOutlook":"Career trajectory assessment."}`,
+${atsContext}
+
+The ATS score above is already calculated by a fixed formula. Do NOT invent a different score.
+In "atsSummary", explain in 2-3 sentences why the resume got this score, using the breakdown.
+
+Return this exact JSON structure (fill with real analysis):
+{"atsSummary":"Why the resume got this score.","strengths":["strength 1","strength 2","strength 3"],"weaknesses":["weakness 1","weakness 2","weakness 3"],"missingSkillsExplained":"Explanation of missing skills.","improvedBullets":["Bullet 1","Bullet 2","Bullet 3"],"topRecommendation":"Most important recommendation.","careerOutlook":"Career trajectory assessment."}`,
     },
   ];
 
+  // The score comes from the formula, whatever happens with the AI call
+  const atsScore = ats ? ats.score : null;
+
   try {
-    // Lower temperature → more consistent ATS scores between runs
     const raw = await callGroq(messages, { maxTokens: 1200, temperature: 0.3, json: true });
     console.log("📝 Response preview:", raw.slice(0, 120));
 
@@ -168,9 +197,8 @@ Return this exact JSON structure (fill with real analysis; atsScore is an intege
     const end = cleaned.lastIndexOf("}");
     const f = JSON.parse(cleaned.slice(start, end + 1));
 
-    const score = Number(f.atsScore);
     return {
-      atsScore: Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : 50,
+      atsScore,
       atsSummary: f.atsSummary ?? "Analysis complete.",
       strengths: Array.isArray(f.strengths) ? f.strengths : [],
       weaknesses: Array.isArray(f.weaknesses) ? f.weaknesses : [],
@@ -188,14 +216,17 @@ Return this exact JSON structure (fill with real analysis; atsScore is an intege
     else if (status === 401) msg = "Invalid Groq API key. Check your key at console.groq.com/keys";
     else if (status === 429) msg = "Groq rate limit hit. Wait 1 minute and retry.";
 
+    // The calculated ATS score and its tips still work without the AI
     return {
-      atsScore: 0,
-      atsSummary: msg,
-      strengths: [msg],
-      weaknesses: [msg],
-      missingSkillsExplained: msg,
+      atsScore,
+      atsSummary: `${msg} The ATS score was still calculated — see the breakdown.`,
+      strengths: ["AI feedback is unavailable right now — the calculated ATS breakdown above still applies."],
+      weaknesses: ats?.tips?.slice(0, 3) || [msg],
+      missingSkillsExplained: ats?.missingHardSkills?.length
+        ? `Missing job skills: ${ats.missingHardSkills.join(", ")}.`
+        : msg,
       improvedBullets: [],
-      topRecommendation: msg,
+      topRecommendation: ats?.tips?.[0] || msg,
       careerOutlook: "",
     };
   }

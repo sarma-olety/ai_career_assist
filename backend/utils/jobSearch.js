@@ -1,32 +1,97 @@
 // ============================================================
 // utils/jobSearch.js - Adzuna Job Search API Integration
 // ============================================================
-// Fetches real job listings from Adzuna's public API using
-// the candidate's extracted skills as search keywords.
+// Finds real job listings on Adzuna for the roles the resume points to.
+//
+// How it works:
+//   1. detectTargetRoles() works out which kinds of role fit the resume
+//      (e.g. Cybersecurity, Software Engineering, Backend) from the skills
+//      found in each category plus phrases in the resume text.
+//   2. For the top 3 roles, one Adzuna search per role is made with a job
+//      title such as "cyber security" or "software engineer".
+//      For students/freshers it first asks for entry-level jobs.
+//   3. Results are tagged with their role so jobMatcher.js can keep a mix
+//      of roles in the top 6 instead of one kind of job taking every slot.
+// If Adzuna isn't configured or finds nothing, sample jobs are used.
 
 const axios = require("axios");
+const { getSkillCategory } = require("./skills");
 
 const ADZUNA_BASE_URL = "https://api.adzuna.com/v1/api/jobs";
 
-// Skills that are too broad to be useful as search keywords on their own.
-// They are still used for matching — just tried last when building the query.
-const BROAD_SKILLS = new Set([
-  "api", "rest", "restful", "git", "github", "gitlab", "agile", "scrum",
-  "kanban", "jira", "linux", "unix", "html", "css", "excel", "sql", "ai", "ml",
-]);
+// ── Role families ──────────────────────────────────────────
+// categories: skill categories (from skills.js) that point to this role
+// hints:      phrases in the resume text that point to this role
+// queries:    Adzuna job-title searches, tried in order until one has results
+const ROLE_FAMILIES = [
+  { key: "security", label: "Cybersecurity",
+    categories: ["Security"],
+    hints: /cyber ?security|information security|security (analyst|engineer|researcher)|penetration test|ethical hack|soc analyst|\binfosec\b|\bctf\b|vapt/gi,
+    queries: ["cyber security", "security analyst"] },
+  { key: "sde", label: "Software Engineering",
+    categories: ["Programming Languages", "CS Fundamentals"],
+    hints: /software (engineer|developer|development)|\bSDE\b|data structures|algorithms|competitive programming/gi,
+    queries: ["software engineer", "software developer"] },
+  { key: "backend", label: "Backend",
+    categories: ["Web Backend", "Databases"],
+    hints: /back[- ]?end|rest api|microservices/gi,
+    queries: ["backend developer", "java developer"] },
+  { key: "fullstack", label: "Full Stack",
+    categories: [],
+    hints: /full[- ]?stack|mern|mean stack/gi,
+    queries: ["full stack developer"] },
+  { key: "frontend", label: "Frontend",
+    categories: ["Web Frontend"],
+    hints: /front[- ]?end|ui developer|web developer/gi,
+    queries: ["frontend developer", "react developer"] },
+  { key: "ml", label: "AI / ML",
+    categories: ["AI & Machine Learning"],
+    hints: /machine learning|deep learning|artificial intelligence|\bnlp\b|computer vision|data scien/gi,
+    queries: ["machine learning engineer", "data scientist"] },
+  { key: "data", label: "Data",
+    categories: ["Data & Analytics"],
+    hints: /data analy|business intelligence|data engineer/gi,
+    queries: ["data analyst", "data engineer"] },
+  { key: "devops", label: "Cloud / DevOps",
+    categories: ["Cloud & DevOps"],
+    hints: /devops|cloud engineer|site reliability|\bsre\b/gi,
+    queries: ["devops engineer", "cloud engineer"] },
+  { key: "mobile", label: "Mobile",
+    categories: ["Mobile"],
+    hints: /android|ios developer|mobile app|flutter/gi,
+    queries: ["android developer", "mobile developer"] },
+];
+
+// Student / fresher signals → ask Adzuna for entry-level jobs first
+const STUDENT_HINTS = /\b(student|final[- ]year|pursuing|undergraduate|fresher|intern(ship)?|expected graduation|class of 20\d\d|b\.?\s?tech|b\.?\s?e\.?|bachelor)\b/i;
+const ENTRY_LEVEL_WORDS = "intern internship fresher graduate trainee junior entry";
 
 /**
- * Picks the most specific single-word skills to use as search keywords.
- * Multi-word skills ("machine learning") are skipped because Adzuna would
- * split them into separate, very generic words ("machine", "learning").
+ * Scores each role family for this resume and returns the best ones.
+ * score = skills found in the role's categories + 2 × resume phrases
+ * pointing to the role (max 3 phrases counted).
+ * @returns {{key,label,queries,score}[]} best first
  */
-function pickSearchKeywords(skills, max = 6) {
-  const usable = skills.filter(
-    (s) => s.length > 2 && !s.includes(" ") && /^[a-z0-9.#+-]+$/.test(s)
-  );
-  const specific = usable.filter((s) => !BROAD_SKILLS.has(s));
-  const broad = usable.filter((s) => BROAD_SKILLS.has(s));
-  return [...specific, ...broad].slice(0, max);
+function detectTargetRoles(skills, resumeText = "", max = 3) {
+  const perCategory = {};
+  for (const s of skills) {
+    const c = getSkillCategory(s);
+    perCategory[c] = (perCategory[c] || 0) + 1;
+  }
+  const scored = ROLE_FAMILIES.map((f) => {
+    const skillScore = f.categories.reduce((n, c) => n + (perCategory[c] || 0), 0);
+    const hintScore = Math.min((String(resumeText).match(f.hints) || []).length, 3) * 2;
+    return { key: f.key, label: f.label, queries: f.queries, score: skillScore + hintScore };
+  })
+    .filter((f) => f.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  // Nothing recognised → a general software search
+  if (scored.length === 0) {
+    const sde = ROLE_FAMILIES.find((f) => f.key === "sde");
+    return [{ key: sde.key, label: sde.label, queries: sde.queries, score: 0 }];
+  }
+  return scored.slice(0, max);
 }
 
 /** One Adzuna search request. Returns the results array (may be empty). */
@@ -44,53 +109,79 @@ async function searchAdzuna(country, params) {
 }
 
 /**
- * Fetches job listings from Adzuna API based on skill keywords.
- * @param {string[]} skills - Extracted resume skills used as search query
- * @param {number} resultsPerPage - How many jobs to fetch (default 10)
- * @returns {Promise<{jobs: Object[], source: "adzuna"|"mock", reason?: string}>}
+ * Searches Adzuna for one role: entry-level first (for students), then
+ * each of the role's job-title queries, until something comes back.
  */
-async function fetchJobsFromAPI(skills, resultsPerPage = 10) {
+async function searchRole(country, role, perRole, isStudent) {
+  const attempts = [];
+  for (const q of role.queries) {
+    if (isStudent) attempts.push({ what: q, what_or: ENTRY_LEVEL_WORDS });
+    attempts.push({ what: q });
+  }
+  for (const params of attempts) {
+    const jobs = await searchAdzuna(country, { ...params, results_per_page: perRole });
+    console.log(`Adzuna [${role.label}] what="${params.what}"${params.what_or ? " + entry-level" : ""} → ${jobs.length} results`);
+    if (jobs.length > 0) return { jobs, query: params.what, entryLevel: !!params.what_or };
+  }
+  return { jobs: [], query: role.queries[0], entryLevel: false };
+}
+
+/**
+ * Fetches job listings from Adzuna for the roles the resume points to.
+ * @param {string[]} skills      - Extracted resume skills
+ * @param {string}   resumeText  - Full resume text (for role hints)
+ * @param {number}   perRole     - Jobs to fetch per role (default 8)
+ * @returns {Promise<{jobs: Object[], source: "adzuna"|"mock", reason?: string, roles: Object[]}>}
+ */
+async function fetchJobsFromAPI(skills, resumeText = "", perRole = 8) {
   const appId = process.env.ADZUNA_APP_ID;
   const appKey = process.env.ADZUNA_APP_KEY;
   const country = (process.env.ADZUNA_COUNTRY || "us").toLowerCase();
 
+  const roles = detectTargetRoles(skills, resumeText);
+  const isStudent = STUDENT_HINTS.test(String(resumeText));
+  console.log(`🎯 Target roles: ${roles.map((r) => `${r.label} (${r.score})`).join(", ")}${isStudent ? " · entry-level first" : ""}`);
+
   // Validate API credentials are configured
   if (!appId || !appKey || appId === "your_adzuna_app_id_here") {
     console.warn("⚠️  Adzuna API credentials not configured. Using mock data.");
-    return { jobs: getMockJobs(skills), source: "mock", reason: "Adzuna keys not configured" };
+    return { jobs: getMockJobs(skills), source: "mock", reason: "Adzuna keys not configured", roles };
   }
 
-  const keywords = pickSearchKeywords(skills);
+  // One search per role, in parallel
+  const settled = await Promise.allSettled(roles.map((r) => searchRole(country, r, perRole, isStudent)));
 
-  try {
-    // Attempt 1: jobs matching ANY of the keywords.
-    // ("what" requires ALL words to match, which returns almost nothing for
-    //  a list of skills — "what_or" is Adzuna's any-word search.)
-    if (keywords.length > 0) {
-      const jobs = await searchAdzuna(country, {
-        what_or: keywords.join(" "),
-        results_per_page: resultsPerPage,
-      });
-      console.log(`Adzuna what_or="${keywords.join(" ")}" → ${jobs.length} results`);
-      if (jobs.length > 0) return { jobs, source: "adzuna" };
+  const seen = new Set();
+  const jobs = [];
+  const roleSummary = [];
+  settled.forEach((res, rank) => {
+    const role = roles[rank];
+    if (res.status === "rejected") {
+      console.error(`Adzuna [${role.label}] error:`, res.reason?.response?.data || res.reason?.message);
+      roleSummary.push({ ...role, found: 0 });
+      return;
     }
+    let added = 0;
+    for (const job of res.value.jobs) {
+      const id = job.id || job.redirect_url || `${job.title}|${job.company?.display_name}`;
+      if (seen.has(id)) continue; // same job found by two role searches
+      seen.add(id);
+      jobs.push({ ...job, roleKey: role.key, roleLabel: role.label, roleRank: rank });
+      added++;
+    }
+    roleSummary.push({ ...role, query: res.value.query, entryLevel: res.value.entryLevel, found: added });
+  });
 
-    // Attempt 2: simple search on the single most specific skill.
-    const fallbackQuery = keywords[0] ? `${keywords[0]} developer` : "software developer";
-    const jobs = await searchAdzuna(country, {
-      what: fallbackQuery,
-      results_per_page: resultsPerPage,
-    });
-    console.log(`Adzuna what="${fallbackQuery}" → ${jobs.length} results`);
-    if (jobs.length > 0) return { jobs, source: "adzuna" };
+  if (jobs.length > 0) return { jobs, source: "adzuna", roles: roleSummary };
 
-    console.warn("Adzuna returned 0 results. Using mock data as fallback.");
-    return { jobs: getMockJobs(skills), source: "mock", reason: "Adzuna returned no results" };
-  } catch (err) {
-    console.error("Adzuna API error:", err.response?.data || err.message);
-    console.warn("Falling back to mock job data.");
-    return { jobs: getMockJobs(skills), source: "mock", reason: "Adzuna request failed" };
-  }
+  const allFailed = settled.every((r) => r.status === "rejected");
+  console.warn("Adzuna returned no usable results. Using mock data as fallback.");
+  return {
+    jobs: getMockJobs(skills),
+    source: "mock",
+    reason: allFailed ? "Adzuna request failed" : "Adzuna returned no results",
+    roles,
+  };
 }
 
 /**
@@ -237,4 +328,4 @@ function getMockJobs(skills) {
   return mockJobs.map((job) => ({ ...job, salary_currency: "USD" }));
 }
 
-module.exports = { fetchJobsFromAPI, pickSearchKeywords };
+module.exports = { fetchJobsFromAPI, detectTargetRoles, ROLE_FAMILIES };

@@ -70,6 +70,8 @@ export default function App() {
   const [results, setResults] = useState(null);
   const [error, setError] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  // Optional: a job description to calculate the ATS score against
+  const [jobDescription, setJobDescription] = useState('');
   const resultsRef = useRef(null);
 
   // ── Handle file selection ──────────────────────────────────
@@ -93,6 +95,9 @@ export default function App() {
     try {
       const formData = new FormData();
       formData.append('resume', selectedFile);
+      if (jobDescription.trim()) {
+        formData.append('jobDescription', jobDescription.trim());
+      }
 
       const response = await axios.post(`${API_BASE}/analyze`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -130,6 +135,7 @@ export default function App() {
           topJobs: results.topJobs,
           jobSource: results.jobSource,
           aiFeedback: results.aiFeedback,
+          ats: results.ats,
           fileName: results.fileName,
         },
         { responseType: 'blob' }
@@ -277,6 +283,36 @@ export default function App() {
               isLoading={isLoading}
             />
 
+            {/* Optional job description for the ATS score */}
+            <div style={{ marginTop: '18px' }}>
+              <label
+                htmlFor="job-description"
+                style={{
+                  display: 'block', marginBottom: '6px',
+                  fontSize: '12px', fontFamily: "'JetBrains Mono', monospace",
+                  color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em',
+                }}
+              >
+                Job description <span style={{ textTransform: 'none' }}>(optional)</span>
+              </label>
+              <textarea
+                id="job-description"
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                disabled={isLoading}
+                rows={4}
+                placeholder="Paste a job posting to score your resume against that exact job. Leave empty to score against your top matched jobs."
+                style={{
+                  width: '100%', boxSizing: 'border-box', resize: 'vertical',
+                  padding: '12px 14px', fontSize: '13px', lineHeight: 1.5,
+                  fontFamily: 'inherit', color: 'var(--text-primary)',
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
+                  outline: 'none',
+                }}
+              />
+            </div>
+
             {/* Error message */}
             {error && (
               <div style={{
@@ -418,14 +454,18 @@ export default function App() {
                 title="🤖 AI Resume Analysis"
                 subtitle="Expert HR recruiter feedback powered by Groq"
               >
-                <AIFeedbackPanel feedback={results.aiFeedback} />
+                <AIFeedbackPanel feedback={results.aiFeedback} ats={results.ats} />
               </Section>
 
               {/* Job Matches */}
               <Section
                 id="jobs"
                 title="💼 Top Job Matches"
-                subtitle={`${results.topJobs.length} roles ranked by compatibility with your skill set`}
+                subtitle={
+                  results.searchedRoles?.length && results.jobSource !== 'mock'
+                    ? `${results.topJobs.length} jobs across the roles your resume points to: ${results.searchedRoles.map((r) => r.label).join(' · ')}`
+                    : `${results.topJobs.length} roles ranked by compatibility with your skill set`
+                }
               >
                 {results.jobSource === 'mock' && (
                   <div style={{

@@ -124,6 +124,12 @@ function generateSuggestions(missingSkills, matchScore) {
       case "Tools & Practices":
         suggestions.push(`🔧 Strengthen tooling skills: ${skillList}. Contribute to open source projects to practice.`);
         break;
+      case "Security":
+        suggestions.push(`🛡️ Build security skills in: ${skillList}. Practise hands-on labs on TryHackMe or Hack The Box and write up what you did.`);
+        break;
+      case "CS Fundamentals":
+        suggestions.push(`🧠 Brush up on: ${skillList}. Solve problems on LeetCode and mention notable projects or rankings.`);
+        break;
       default:
         suggestions.push(`📖 Consider learning: ${skillList} to improve your fit for this role.`);
     }
@@ -169,13 +175,35 @@ function processJobMatches(jobs, resumeSkills, topN = 5) {
       missingSkills: missingSkills.slice(0, 8), // cap at 8 for display
       suggestions,
       postedDate: job.created || null,
+      // Which target role this job was found for (set by jobSearch.js)
+      roleKey: job.roleKey || null,
+      roleLabel: job.roleLabel || null,
+      roleRank: Number.isInteger(job.roleRank) ? job.roleRank : 0,
     };
   });
 
-  // Sort descending by match score, return top N
-  return enriched
-    .sort((a, b) => b.matchScore - a.matchScore)
-    .slice(0, topN);
+  const byScore = (a, b) => b.matchScore - a.matchScore;
+
+  // Jobs found for different target roles: take the best job of each role
+  // in turn (role 1, role 2, role 3, role 1, ...) so one kind of role can't
+  // fill every slot. Short listings (e.g. "React, JavaScript") otherwise
+  // score 100% and push out longer security / SDE listings.
+  const roleKeys = [...new Set(enriched.filter((j) => j.roleKey)
+    .sort((a, b) => a.roleRank - b.roleRank).map((j) => j.roleKey))];
+
+  if (roleKeys.length > 1) {
+    const queues = roleKeys.map((k) => enriched.filter((j) => j.roleKey === k).sort(byScore));
+    const picked = [];
+    while (picked.length < topN && queues.some((q) => q.length)) {
+      for (const q of queues) {
+        if (q.length && picked.length < topN) picked.push(q.shift());
+      }
+    }
+    return picked.sort(byScore);
+  }
+
+  // Single role (or sample jobs): sort descending by match score, top N
+  return enriched.sort(byScore).slice(0, topN);
 }
 
 module.exports = {

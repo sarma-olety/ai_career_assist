@@ -11,8 +11,26 @@ const router = express.Router();
  * Accepts analysis results and returns a formatted .txt report.
  * Body: { resumeSkills, topJobs, aiFeedback, fileName }
  */
+/**
+ * Text version of the calculated ATS breakdown for the report.
+ */
+function formatAtsBreakdown(ats) {
+  if (!ats || !Array.isArray(ats.breakdown)) return "";
+  const line = (b) => `  ${b.label.padEnd(40, ".")} ${String(b.earned).padStart(2)} / ${b.max}` +
+    (b.detail ? `  (${b.detail})` : "");
+  const match = ats.breakdown.filter((b) => b.group === "Job match");
+  const search = ats.breakdown.filter((b) => b.group === "Searchability");
+  return `
+How the score was calculated (scored against ${ats.basisLabel}):
+ Job match: ${ats.jobMatch?.earned ?? 0} / ${ats.jobMatch?.max ?? 0}
+${match.map(line).join("\n")}
+ Searchability: ${ats.searchability?.earned ?? 0} / ${ats.searchability?.max ?? 20}
+${search.map(line).join("\n")}
+${(ats.tips || []).length ? "\nTips:\n" + ats.tips.map((t) => `  • ${t}`).join("\n") + "\n" : ""}`;
+}
+
 router.post("/", (req, res) => {
-  const { resumeSkills, topJobs, aiFeedback, fileName, jobSource } = req.body;
+  const { resumeSkills, topJobs, aiFeedback, fileName, jobSource, ats } = req.body;
 
   if (!resumeSkills || !topJobs) {
     return res.status(400).json({
@@ -39,9 +57,9 @@ Generated: ${date}
 Source File: ${fileName || "resume.pdf"}
 ${thinDivider}
 
-📊 ATS SCORE: ${aiFeedback?.atsScore ?? "N/A"} / 100
+📊 ATS SCORE: ${ats?.score ?? aiFeedback?.atsScore ?? "N/A"} / 100
 ${aiFeedback?.atsSummary ?? ""}
-
+${formatAtsBreakdown(ats)}
 ${divider}
 SECTION 1: EXTRACTED SKILLS (${resumeSkills.length} found)
 ${divider}
